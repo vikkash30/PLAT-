@@ -1,0 +1,111 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 36 33% 97%;
+    --foreground: 24 15% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 15% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 15% 12%;
+    --primary: 24 90% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 32 30% 93%;
+    --secondary-foreground: 24 20% 20%;
+    --muted: 33 22% 94%;
+    --muted-foreground: 24 8% 42%;
+    --accent: 168 52% 34%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 34%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 50%;
+    --warning-foreground: 30 60% 15%;
+    --info: 212 75% 46%;
+    --info-foreground: 0 0% 100%;
+    --border: 30 16% 88%;
+    --input: 30 16% 88%;
+    --ring: 24 90% 48%;
+    --radius: 0.85rem;
+  }
+
+  .dark {
+    --background: 222 22% 8%;
+    --foreground: 30 15% 95%;
+    --card: 222 19% 12%;
+    --card-foreground: 30 15% 95%;
+    --popover: 222 19% 12%;
+    --popover-foreground: 30 15% 95%;
+    --primary: 26 92% 55%;
+    --primary-foreground: 24 45% 8%;
+    --secondary: 222 14% 18%;
+    --secondary-foreground: 30 15% 92%;
+    --muted: 222 14% 17%;
+    --muted-foreground: 215 12% 62%;
+    --accent: 168 45% 44%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 65% 54%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 48% 44%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 90% 55%;
+    --warning-foreground: 30 60% 12%;
+    --info: 212 80% 60%;
+    --info-foreground: 0 0% 100%;
+    --border: 222 14% 20%;
+    --input: 222 14% 20%;
+    --ring: 26 92% 55%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-display;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}

@@ -1,0 +1,167 @@
+// Prisma schema for the Smart Restaurant Management System.
+//
+// Design notes for PostgreSQL portability:
+//  * `provider` is the ONLY SQLite-specific line. Change it to `postgresql`
+//    (and DATABASE_URL) to migrate to Supabase/Postgres — the models below use
+//    portable types only (String / Int / Boolean / DateTime).
+//  * SQLite does not support native enums, so status-like columns are `String`
+//    with the allowed values documented inline and centralised in
+//    `src/domain/constants.ts`. Moving to Postgres you may optionally convert
+//    them to native enums with zero changes to business logic.
+//  * Money is stored as an `Int` in the smallest currency unit (paise) so no
+//    floating point rounding issues arise on either engine.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ── Staff / authentication ────────────────────────────────────────────────
+// role: KITCHEN | CASHIER | ADMIN
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([role])
+}
+
+// ── Tables & QR access ────────────────────────────────────────────────────
+model RestaurantTable {
+  id        String   @id @default(cuid())
+  number    Int      @unique
+  label     String?
+  seats     Int      @default(4)
+  isActive  Boolean  @default(true)
+  qrToken   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions TableSession[]
+  orders   Order[]
+
+  @@index([isActive])
+}
+
+// ── Menu ──────────────────────────────────────────────────────────────────
+model MenuCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items MenuItem[]
+}
+
+// price is stored in the smallest currency unit (paise).
+model MenuItem {
+  id          String   @id @default(cuid())
+  categoryId  String
+  name        String
+  description String?
+  price       Int
+  imageUrl    String?
+  isAvailable Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+  @@index([isAvailable])
+}
+
+// ── Dine-in sessions (bill consolidation boundary) ────────────────────────
+// status: OPEN | PAID | CLOSED
+model TableSession {
+  id        String    @id @default(cuid())
+  tableId   String
+  status    String    @default("OPEN")
+  openedAt  DateTime  @default(now())
+  closedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  table    RestaurantTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  orders   Order[]
+  payments Payment[]
+
+  @@index([tableId])
+  @@index([status])
+}
+
+// ── Orders (many per session) ─────────────────────────────────────────────
+// status: aggregate derived from items: RECEIVED | ACCEPTED | PREPARING | READY | SERVED
+model Order {
+  id          String   @id @default(cuid())
+  sessionId   String
+  tableId     String
+  orderNumber Int
+  status      String   @default("RECEIVED")
+  notes       String?
+  // clientToken gives idempotent submission: retried requests return the same order.
+  clientToken String   @unique
+  subtotal    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  session TableSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  table   RestaurantTable   @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  items   OrderItem[]
+
+  @@index([sessionId])
+  @@index([status])
+  @@index([tableId])
+}
+
+// ── Order items (item-level status tracking) ──────────────────────────────
+// status: RECEIVED | ACCEPTED | PREPARING | READY | SERVED
+model OrderItem {
+  id            String   @id @default(cuid())
+  orderId       String
+  menuItemId    String
+  nameSnapshot  String
+  priceSnapshot Int
+  quantity      Int      @default(1)
+  instructions  String?
+  status        String   @default("RECEIVED")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@index([status])
+}
+
+// ── Payments ──────────────────────────────────────────────────────────────
+// method: CASH | UPI | CARD   (UPI reserved for future dynamic-QR integration)
+// status: PAID | REFUNDED
+model Payment {
+  id        String   @id @default(cuid())
+  sessionId String
+  amount    Int
+  method    String   @default("CASH")
+  status    String   @default("PAID")
+  reference String?
+  createdAt DateTime @default(now())
+
+  session TableSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([createdAt])
+}

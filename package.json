@@ -1,0 +1,34 @@
+{
+  "name": "smart-restaurant-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Restaurant Management & QR-Based Ordering System (Customer, Kitchen, Cashier portals)",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "install:all": "npm install",
+    "db:generate": "npm run db:generate -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:seed": "npm run db:seed -w server",
+    "db:reset": "npm run db:reset -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:customer": "npm run dev:customer -w client",
+    "dev:kitchen": "npm run dev:kitchen -w client",
+    "dev:cashier": "npm run dev:cashier -w client",
+    "dev": "concurrently -n server,customer,kitchen,cashier -c magenta,cyan,green,yellow \"npm:dev:server\" \"npm:dev:customer\" \"npm:dev:kitchen\" \"npm:dev:cashier\"",
+    "build": "npm run build -w server && npm run build -w client",
+    "start": "npm run start -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "allowScripts": {
+    "@prisma/client@5.22.0": true,
+    "@prisma/engines@5.22.0": true,
+    "prisma@5.22.0": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
+  }
+}
