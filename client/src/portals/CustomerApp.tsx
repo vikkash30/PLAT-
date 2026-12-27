@@ -9,13 +9,13 @@ import { LandingPage } from '@/pages/LandingPage';
  */
 export function CustomerApp() {
   return (
-    <>
+    <div className="sr-futuristic min-h-screen bg-background text-foreground">
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/t/:qrToken" element={<CustomerPortal />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <Toaster />
-    </>
+    </div>
   );
 }

@@ -46,15 +46,25 @@ export function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/40">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
+    <div className="relative min-h-screen overflow-hidden bg-background">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(55% 45% at 82% 8%, rgba(32,214,107,0.20), transparent 62%),' +
+            'radial-gradient(50% 50% at 5% 95%, rgba(233,154,53,0.14), transparent 66%)',
+        }}
+      />
+      <div className="sr-veil pointer-events-none absolute inset-0" />
+      <header className="relative mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
         <Brand name={name} subtitle="Table ordering" />
         <Badge variant="secondary" className="gap-1.5">
           <Sparkles className="h-3.5 w-3.5" /> No app · no login
         </Badge>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 pb-20">
+      <main className="relative mx-auto max-w-5xl px-5 pb-20">
         <section className="grid items-center gap-8 py-8 lg:grid-cols-2">
           <div className="space-y-5">
             <Badge variant="default" className="gap-1.5">
@@ -89,7 +99,10 @@ export function LandingPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             {FEATURES.map((f) => (
-              <div key={f.title} className="rounded-xl border border-border bg-card p-4 shadow-card">
+              <div
+                key={f.title}
+                className="rounded-xl border border-white/10 bg-card/60 p-4 shadow-card backdrop-blur"
+              >
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                   <f.icon className="h-5 w-5" />
                 </span>

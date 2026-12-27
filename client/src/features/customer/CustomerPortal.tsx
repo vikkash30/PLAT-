@@ -1,16 +1,9 @@
-import {
-  CheckCircle2,
-  Home,
-  ReceiptText,
-  RefreshCw,
-  ScanLine,
-  ShoppingCart,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { CheckCircle2, Home, RefreshCw, ScanLine } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { EmptyState, ErrorState } from '@/components/ui/empty-state';
+import { ErrorState } from '@/components/ui/empty-state';
 import { FullPageLoader, Skeleton } from '@/components/ui/spinner';
 import { api, ApiError } from '@/lib/api';
 import { joinTableRoom, SOCKET_EVENTS, useSocketEvent } from '@/lib/socket';
@@ -19,53 +12,20 @@ import { useCartStore } from '@/store/cart';
 import { toast } from '@/store/toast';
 import {
   SessionStatus,
-  type MenuCategory,
   type MenuItem,
   type PublicConfig,
   type SessionDetail,
 } from '@/types';
+import { AddToCartOverlay } from './AddToCartOverlay';
 import { CartSheet } from './CartSheet';
-import { MenuItemCard } from './MenuItemCard';
-import { OrderTracker } from './OrderTracker';
-
-type MenuCategoryWithItems = MenuCategory & { items: MenuItem[] };
-
-function LiveDot() {
-  return (
-    <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-success">
-      <span className="relative flex h-2 w-2">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
-      </span>
-      Live
-    </span>
-  );
-}
-
-function CategoryTab({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold transition',
-        active
-          ? 'bg-primary text-primary-foreground shadow-soft'
-          : 'bg-muted text-muted-foreground hover:text-foreground',
-      )}
-    >
-      {children}
-    </button>
-  );
-}
+import { CustomerNav } from './CustomerNav';
+import { FoodDetailModal } from './food/FoodDetailModal';
+import { flyToCart } from './food/addFx';
+import { dishForItem, imageFor, pickFeatured } from './food/foodModels';
+import { FoodCatalog, type MenuCategoryWithItems } from './sections/FoodCatalog';
+import { HeroSection } from './sections/HeroSection';
+import { OrderTracking } from './sections/OrderTracking';
+import { StoryGallery, type GalleryImage } from './sections/StoryGallery';
 
 function BillRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
@@ -112,19 +72,41 @@ function BillSummary({ detail, currency }: { detail: SessionDetail; currency: st
   );
 }
 
+function MenuSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="overflow-hidden rounded-3xl border border-border bg-card shadow-card">
+          <Skeleton className="aspect-[4/3] w-full rounded-none" />
+          <div className="space-y-2 p-4">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Customer ordering portal, entered by scanning a table QR code at /t/:qrToken.
- * Opens (or resumes) the table session, browses the live menu, builds a cart and
- * places orders — then tracks every dish in real time until the bill is settled.
+ * Opens (or resumes) the table session, browses the live menu through an
+ * interactive 3D experience, builds a cart and places orders — then tracks every
+ * dish in real time until the bill is settled.
+ *
+ * This is the Customer portal only: it reuses the existing public APIs, cart
+ * store and Socket.IO events and never touches the kitchen, cashier or backend.
  */
 export function CustomerPortal() {
   const { qrToken } = useParams<{ qrToken: string }>();
+  const [searchParams] = useSearchParams();
+  const isDemo = searchParams.get('demo') === '1';
 
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [restaurantName, setRestaurantName] = useState('');
   const [categories, setCategories] = useState<MenuCategoryWithItems[]>([]);
-  const [activeCategory, setActiveCategory] = useState('all');
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [menuLoading, setMenuLoading] = useState(true);
@@ -132,10 +114,12 @@ export function CustomerPortal() {
   const [cartOpen, setCartOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
+  const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
+  const [detailCategory, setDetailCategory] = useState('');
 
-  const lines = useCartStore((s) => s.lines);
   const count = useCartStore((s) => s.itemCount());
   const subtotal = useCartStore((s) => s.subtotal());
+  const lines = useCartStore((s) => s.lines);
 
   const detailRef = useRef<SessionDetail | null>(null);
   // One idempotency key per submission attempt; reused so a retry can't duplicate.
@@ -242,25 +226,57 @@ export function CustomerPortal() {
   const orderingLocked = detail ? detail.session.status !== SessionStatus.OPEN : false;
   const tableLabel = detail ? detail.table.label ?? `Table ${detail.table.number}` : '';
 
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.items.length > 0),
+    [categories],
+  );
+
+  const featured = useMemo(() => pickFeatured(categories, 5), [categories]);
+
+  const galleryImages = useMemo<GalleryImage[]>(() => {
+    const seen = new Set<string>();
+    const out: GalleryImage[] = [];
+    for (const c of categories) {
+      for (const it of c.items) {
+        const url = imageFor(it, 'portrait_4_3');
+        if (!seen.has(url)) {
+          seen.add(url);
+          out.push({ url, label: it.name });
+        }
+        if (out.length >= 7) return out;
+      }
+    }
+    return out;
+  }, [categories]);
+
   const qtyByItem = useMemo(() => {
     const map: Record<string, number> = {};
     for (const l of lines) map[l.menuItemId] = (map[l.menuItemId] ?? 0) + l.quantity;
     return map;
   }, [lines]);
 
-  const visibleCategories = useMemo(
-    () => categories.filter((c) => c.items.length > 0),
+  const categoryNameFor = useCallback(
+    (item: MenuItem) => {
+      for (const c of categories) if (c.items.some((i) => i.id === item.id)) return c.name;
+      return '';
+    },
     [categories],
   );
 
-  const shownCategories = useMemo(() => {
-    if (activeCategory === 'all') return visibleCategories;
-    const match = visibleCategories.filter((c) => c.id === activeCategory);
-    return match.length > 0 ? match : visibleCategories;
-  }, [activeCategory, visibleCategories]);
+  const openDetail = useCallback(
+    (item: MenuItem, categoryName?: string) => {
+      setDetailItem(item);
+      setDetailCategory(categoryName ?? categoryNameFor(item));
+    },
+    [categoryNameFor],
+  );
+
+  const scrollTo = useCallback((id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   const handleAdd = useCallback(
-    (item: MenuItem) => {
+    (item: MenuItem, el: HTMLElement | null) => {
       if (orderingLocked) return;
       useCartStore.getState().add({
         menuItemId: item.id,
@@ -268,6 +284,41 @@ export function CustomerPortal() {
         price: item.price,
         imageUrl: item.imageUrl,
       });
+      flyToCart(el, { imageUrl: imageFor(item, 'square'), accent: dishForItem(item).accent });
+      toast.success('Added to cart', item.name);
+    },
+    [orderingLocked],
+  );
+
+  // Add straight from the 3D inspection modal, carrying quantity + instructions.
+  const handleAddFromDetail = useCallback(
+    (
+      item: MenuItem,
+      quantity: number,
+      instructions: string,
+      sourceEl: HTMLElement | null,
+    ) => {
+      if (orderingLocked) return;
+      const store = useCartStore.getState();
+      const base = {
+        menuItemId: item.id,
+        name: item.name,
+        price: item.price,
+        imageUrl: item.imageUrl,
+      };
+      const trimmed = instructions.trim();
+      if (trimmed) {
+        const key = `${item.id}::${trimmed}`;
+        const existing = store.lines.find((l) => l.key === key);
+        if (existing) store.setQuantity(key, existing.quantity + quantity);
+        else {
+          store.add(base, quantity);
+          store.setInstructions(`${item.id}::`, trimmed);
+        }
+      } else {
+        store.add(base, quantity);
+      }
+      flyToCart(sourceEl, { imageUrl: imageFor(item, 'square'), accent: dishForItem(item).accent });
       toast.success('Added to cart', item.name);
     },
     [orderingLocked],
@@ -305,13 +356,13 @@ export function CustomerPortal() {
       setCartOpen(false);
       toast.success('Order placed', 'We sent it to the kitchen — track it below.');
       await refetch();
-      document.getElementById('your-orders')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.setTimeout(() => scrollTo('orders'), 60);
     } catch (e) {
       toast.error('Could not place order', e instanceof Error ? e.message : undefined);
     } finally {
       setPlacing(false);
     }
-  }, [placing, refetch]);
+  }, [placing, refetch, scrollTo]);
 
   const handleNewSession = useCallback(async () => {
     if (!qrToken) return;
@@ -353,51 +404,30 @@ export function CustomerPortal() {
 
   return (
     <div className="min-h-screen bg-background pb-24">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
-          <div className="min-w-0">
-            <p className="truncate font-display text-sm font-extrabold leading-tight">{name}</p>
-            <div className="mt-0.5 flex items-center gap-2">
-              <p className="truncate text-xs text-muted-foreground">{tableLabel}</p>
-              <LiveDot />
-            </div>
-          </div>
-          <Button size="sm" className="gap-2" onClick={() => setCartOpen(true)}>
-            <ShoppingCart className="h-4 w-4" />
-            <span className="font-bold">{count}</span>
-            {count > 0 && (
-              <span className="hidden font-semibold sm:inline">{formatMoney(subtotal, currency)}</span>
-            )}
-          </Button>
-        </div>
-      </header>
+      <CustomerNav
+        restaurantName={name}
+        tableLabel={tableLabel}
+        isDemo={isDemo}
+        cartCount={count}
+        cartSubtotalLabel={count > 0 ? formatMoney(subtotal, currency) : ''}
+        onOpenCart={() => setCartOpen(true)}
+      />
 
-      {!orderingLocked && visibleCategories.length > 0 && (
-        <div className="sticky top-16 z-30 border-b border-border bg-background/90 backdrop-blur">
-          <div className="no-scrollbar mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2.5">
-            <CategoryTab active={activeCategory === 'all'} onClick={() => setActiveCategory('all')}>
-              All
-            </CategoryTab>
-            {visibleCategories.map((c) => (
-              <CategoryTab
-                key={c.id}
-                active={activeCategory === c.id}
-                onClick={() => setActiveCategory(c.id)}
-              >
-                {c.name}
-              </CategoryTab>
-            ))}
-          </div>
-        </div>
-      )}
+      <HeroSection
+        restaurantName={name}
+        featured={featured}
+        currency={currency}
+        onExplore={() => scrollTo(orderingLocked ? 'orders' : 'menu')}
+        onOpenDetail={(item) => openDetail(item)}
+      />
 
-      <main className="mx-auto max-w-3xl px-4 py-5">
-        {orderingLocked ? (
-          <div className="rounded-2xl border border-success/30 bg-success/10 p-6 text-center">
+      {orderingLocked ? (
+        <section className="mx-auto max-w-2xl px-5 py-16">
+          <div className="rounded-3xl border border-success/30 bg-success/10 p-8 text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success/15 text-success">
               <CheckCircle2 className="h-6 w-6" />
             </span>
-            <h2 className="mt-3 font-display text-lg font-extrabold">Bill settled — thank you!</h2>
+            <h2 className="mt-3 font-display text-xl font-extrabold">Bill settled — thank you!</h2>
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
               This table session is closed, so ordering is paused. Scan the QR code again to start a
               fresh session.
@@ -406,78 +436,52 @@ export function CustomerPortal() {
               <RefreshCw className="h-4 w-4" /> Start a new session
             </Button>
           </div>
-        ) : (
-          <section className="space-y-5">
-            {menuLoading ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="flex gap-3 rounded-2xl border border-border bg-card p-3 shadow-card sm:flex-col"
-                  >
-                    <Skeleton className="h-24 w-28 shrink-0 rounded-xl sm:aspect-[4/3] sm:h-auto sm:w-full" />
-                    <div className="flex-1 space-y-2 py-1">
-                      <Skeleton className="h-4 w-3/4" />
-                      <Skeleton className="h-3 w-full" />
-                      <Skeleton className="h-3 w-1/2" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : menuError ? (
-              <ErrorState
-                message={menuError}
-                onRetry={() => {
-                  setMenuLoading(true);
-                  void loadMenu().finally(() => setMenuLoading(false));
-                }}
-              />
-            ) : visibleCategories.length === 0 ? (
-              <EmptyState
-                title="Menu coming soon"
-                description="There are no dishes available right now. Please check back shortly."
-              />
-            ) : (
-              <div className="space-y-7">
-                {shownCategories.map((category) => (
-                  <div key={category.id} className="space-y-3">
-                    <h3 className="font-display text-base font-extrabold tracking-tight">
-                      {category.name}
-                    </h3>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      {category.items.map((item) => (
-                        <MenuItemCard
-                          key={item.id}
-                          item={item}
-                          currency={currency}
-                          quantity={qtyByItem[item.id] ?? 0}
-                          disabled={orderingLocked}
-                          onAdd={handleAdd}
-                          onDecrement={handleDecrement}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        <section id="your-orders" className="mt-8 scroll-mt-32 space-y-4">
-          <div className="flex items-center gap-2">
-            <ReceiptText className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-lg font-extrabold tracking-tight">Your orders</h2>
-            {detail.orders.length > 0 && <Badge variant="secondary">{detail.orders.length}</Badge>}
+        </section>
+      ) : menuLoading ? (
+        <section id="menu" className="scroll-mt-20 bg-background py-12 sm:py-16">
+          <div className="mx-auto max-w-6xl px-5">
+            <Skeleton className="h-9 w-56" />
+            <div className="mt-8">
+              <MenuSkeleton />
+            </div>
           </div>
-          <OrderTracker orders={detail.orders} currency={currency} />
         </section>
+      ) : menuError ? (
+        <section id="menu" className="scroll-mt-20 bg-background py-12 sm:py-16">
+          <div className="mx-auto max-w-2xl px-5">
+            <ErrorState
+              message={menuError}
+              onRetry={() => {
+                setMenuLoading(true);
+                void loadMenu().finally(() => setMenuLoading(false));
+              }}
+            />
+          </div>
+        </section>
+      ) : (
+        <FoodCatalog
+          categories={visibleCategories}
+          currency={currency}
+          orderingLocked={orderingLocked}
+          qtyByItem={qtyByItem}
+          onOpen={openDetail}
+          onAdd={handleAdd}
+          onDecrement={handleDecrement}
+        />
+      )}
 
-        <section className="mt-8 space-y-4">
-          <h2 className="font-display text-lg font-extrabold tracking-tight">Bill summary</h2>
+      <StoryGallery restaurantName={name} images={galleryImages} />
+
+      <OrderTracking orders={detail.orders} currency={currency} />
+
+      <section className="border-t border-border/70 bg-secondary/40 py-12 sm:py-16">
+        <div className="mx-auto max-w-4xl space-y-4 px-5">
+          <h2 className="font-display text-2xl font-extrabold tracking-tight text-foreground">
+            Bill summary
+          </h2>
           <BillSummary detail={detail} currency={currency} />
-        </section>
-      </main>
+        </div>
+      </section>
 
       <CartSheet
         open={cartOpen}
@@ -488,6 +492,18 @@ export function CustomerPortal() {
         placing={placing}
         onPlaceOrder={handlePlaceOrder}
       />
+
+      <FoodDetailModal
+        item={detailItem}
+        categoryName={detailCategory}
+        currency={currency}
+        open={Boolean(detailItem)}
+        disabled={orderingLocked}
+        onClose={() => setDetailItem(null)}
+        onAdd={handleAddFromDetail}
+      />
+
+      <AddToCartOverlay />
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function DemoTablesModal({
           {tables.map((t) => (
             <Link
               key={t.id}
-              to={`/t/${t.qrToken}`}
+              to={`/t/${t.qrToken}?demo=1`}
               onClick={onClose}
               className="group rounded-xl border border-border bg-card p-4 shadow-card transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg"
             >

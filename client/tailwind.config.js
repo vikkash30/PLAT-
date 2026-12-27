@@ -54,10 +54,22 @@ export default {
           '100%': { boxShadow: '0 0 0 0 hsl(var(--primary) / 0)' },
         },
         shimmer: { '100%': { transform: 'translateX(100%)' } },
+        'spin-slow': { to: { transform: 'rotate(360deg)' } },
+        float: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-14px)' },
+        },
+        'glow-pulse': {
+          '0%, 100%': { opacity: '0.45' },
+          '50%': { opacity: '0.85' },
+        },
       },
       animation: {
         'fade-in': 'fade-in 0.28s ease-out both',
         'pulse-ring': 'pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'spin-slow': 'spin-slow 26s linear infinite',
+        float: 'float 6.5s ease-in-out infinite',
+        'glow-pulse': 'glow-pulse 5.5s ease-in-out infinite',
       },
     },
   },
